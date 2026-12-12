@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: soghicong-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: soghicong
+      POSTGRES_PASSWORD: soghicong123
+      POSTGRES_DB: soghicong
+    volumes:
+      - soghicong_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U soghicong -d soghicong"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: soghicong-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://soghicong:soghicong123@db:5432/soghicong
+      APP_ENV: production
+      SERVE_STATIC: "true"
+      CORS_ORIGINS: http://localhost:8000
+    ports:
+      - "8000:8000"
+
+volumes:
+  soghicong_pgdata:

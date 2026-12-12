@@ -1,0 +1,42 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-size: 16px;
+    font-family: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  }
+
+  body {
+    background-color: #faf7f0;
+    color: #1e293b;
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+.notebook-card {
+  background-color: #ffffff;
+  border: 1px solid #e5ddd0;
+  border-radius: 16px;
+  box-shadow: 0 2px 8px rgba(30, 41, 59, 0.04);
+}
+
+.notebook-ruled {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent,
+    transparent 35px,
+    rgba(229, 221, 208, 0.45) 35px,
+    rgba(229, 221, 208, 0.45) 36px
+  );
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
