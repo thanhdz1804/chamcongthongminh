@@ -10,6 +10,12 @@ export default function SalarySettingsPage({ worker, notify, onDataChanged }) {
 
   const [monthlySalary, setMonthlySalary] = useState("0");
   const [standardDays, setStandardDays] = useState("");
+  const [autoStandardDays, setAutoStandardDays] = useState(true);
+  const [sundayMultiplier, setSundayMultiplier] = useState("2");
+  const [holidayDatesJson, setHolidayDatesJson] = useState("");
+  const [calendarInfo, setCalendarInfo] = useState(null);
+  const [customHolidayDate, setCustomHolidayDate] = useState("");
+  const [customHolidayName, setCustomHolidayName] = useState("");
   const [dailyWage, setDailyWage] = useState("0");
   const [senFixed, setSenFixed] = useState("0");
   const [senYears, setSenYears] = useState("0");
@@ -55,9 +61,23 @@ export default function SalarySettingsPage({ worker, notify, onDataChanged }) {
       setMonthBonuses(bons);
       setMonthDeductions(deds);
 
+      const hJson = setting?.holiday_dates_json || "";
+      const cal = await api.getCalendarInfo(year, month, worker.id, hJson || undefined);
+      setCalendarInfo(cal);
+
       if (setting) {
+        const isAuto = setting.auto_standard_days !== false;
+        setAutoStandardDays(isAuto);
+        setHolidayDatesJson(hJson);
+        setSundayMultiplier(String(setting.sunday_multiplier ?? 2));
         setMonthlySalary(String(setting.monthly_base_salary ?? 0));
-        setStandardDays(setting.standard_work_days ? String(setting.standard_work_days) : "");
+        setStandardDays(
+          isAuto
+            ? String(cal.recommended_standard_work_days)
+            : setting.standard_work_days
+            ? String(setting.standard_work_days)
+            : String(cal.recommended_standard_work_days)
+        );
         setDailyWage(String(setting.daily_wage ?? 0));
         setSenFixed(String(setting.seniority_fixed_allowance ?? 0));
         setSenYears(String(setting.seniority_years ?? 0));
@@ -69,8 +89,11 @@ export default function SalarySettingsPage({ worker, notify, onDataChanged }) {
         setAttCustomNote(setting.attendance_custom_note || "");
         setNote(setting.note || "");
       } else {
+        setAutoStandardDays(true);
+        setHolidayDatesJson("");
+        setSundayMultiplier("2");
         setMonthlySalary("0");
-        setStandardDays("");
+        setStandardDays(String(cal.recommended_standard_work_days));
         setDailyWage("0");
         setSenFixed("0");
         setSenYears("0");
@@ -86,6 +109,73 @@ export default function SalarySettingsPage({ worker, notify, onDataChanged }) {
       notify(err.message, "error");
     }
   }, [worker?.id, year, month, notify]);
+
+  async function refreshCalendarWithHolidays(nextJsonStr, keepAuto = autoStandardDays) {
+    setHolidayDatesJson(nextJsonStr);
+    try {
+      const cal = await api.getCalendarInfo(year, month, worker.id, nextJsonStr || undefined);
+      setCalendarInfo(cal);
+      if (keepAuto) {
+        setStandardDays(String(cal.recommended_standard_work_days));
+      }
+    } catch (err) {
+      notify(err.message, "error");
+    }
+  }
+
+  function handleAddCustomHoliday() {
+    if (!customHolidayDate) {
+      notify("Vui lòng chọn ngày lễ / nghỉ bù muốn thêm.", "error");
+      return;
+    }
+    const [hy, hm] = customHolidayDate.split("-").map(Number);
+    if (hy !== year || hm !== month) {
+      notify(`Ngày được chọn phải nằm trong tháng ${month}/${year}.`, "error");
+      return;
+    }
+    let parsed = { add: [], remove: [] };
+    try {
+      if (holidayDatesJson) {
+        const cur = JSON.parse(holidayDatesJson);
+        if (!Array.isArray(cur)) parsed = { add: cur.add || [], remove: cur.remove || [] };
+      }
+    } catch {
+      parsed = { add: [], remove: [] };
+    }
+    parsed.remove = (parsed.remove || []).filter((d) => d !== customHolidayDate);
+    parsed.add = [
+      ...(parsed.add || []).filter((it) => (typeof it === "string" ? it : it.date) !== customHolidayDate),
+      { date: customHolidayDate, name: customHolidayName.trim() || "Ngày lễ / Nghỉ bù" },
+    ];
+    setCustomHolidayDate("");
+    setCustomHolidayName("");
+    setAutoStandardDays(true);
+    refreshCalendarWithHolidays(JSON.stringify(parsed), true);
+  }
+
+  function handleRemoveHolidayDate(isoDate) {
+    let parsed = { add: [], remove: [] };
+    try {
+      if (holidayDatesJson) {
+        const cur = JSON.parse(holidayDatesJson);
+        if (!Array.isArray(cur)) parsed = { add: cur.add || [], remove: cur.remove || [] };
+      }
+    } catch {
+      parsed = { add: [], remove: [] };
+    }
+    const wasCustomAdded = (parsed.add || []).some(
+      (it) => (typeof it === "string" ? it : it.date) === isoDate
+    );
+    if (wasCustomAdded) {
+      parsed.add = (parsed.add || []).filter(
+        (it) => (typeof it === "string" ? it : it.date) !== isoDate
+      );
+    } else {
+      parsed.remove = Array.from(new Set([...(parsed.remove || []), isoDate]));
+    }
+    setAutoStandardDays(true);
+    refreshCalendarWithHolidays(JSON.stringify(parsed), true);
+  }
 
   async function handleAddMonthExtra(e) {
     e.preventDefault();
@@ -169,7 +259,13 @@ export default function SalarySettingsPage({ worker, notify, onDataChanged }) {
         return;
       }
       setMonthlySalary(String(prev.monthly_base_salary ?? 0));
-      setStandardDays(prev.standard_work_days ? String(prev.standard_work_days) : "");
+      setSundayMultiplier(String(prev.sunday_multiplier ?? 2));
+      if (calendarInfo) {
+        setAutoStandardDays(true);
+        setStandardDays(String(calendarInfo.recommended_standard_work_days));
+      } else {
+        setStandardDays(prev.standard_work_days ? String(prev.standard_work_days) : "");
+      }
       setDailyWage(String(prev.daily_wage ?? 0));
       setSenFixed(String(prev.seniority_fixed_allowance ?? 0));
       setSenYears(String(prev.seniority_years ?? 0));
@@ -180,7 +276,7 @@ export default function SalarySettingsPage({ worker, notify, onDataChanged }) {
       setAttMinWork(String(prev.attendance_min_work_days ?? 0));
       setAttCustomNote(prev.attendance_custom_note || "");
       notify(
-        `Đã điền theo mẫu tháng ${prevMonth}/${prevYear}. Hãy kiểm tra lại số ngày công tiêu chuẩn tháng ${month}/${year} rồi bấm Lưu!`
+        `Đã điền theo mẫu tháng ${prevMonth}/${prevYear} và tự tính công chuẩn tháng ${month}/${year} (${calendarInfo?.recommended_standard_work_days ?? ""} ngày). Bấm Lưu để áp dụng!`
       );
     } catch (err) {
       notify(err.message, "error");
@@ -205,6 +301,9 @@ export default function SalarySettingsPage({ worker, notify, onDataChanged }) {
         worker_type_snapshot: worker.worker_type,
         monthly_base_salary: Number(monthlySalary || 0),
         standard_work_days: standardDays ? Number(standardDays) : null,
+        auto_standard_days: autoStandardDays,
+        sunday_multiplier: Number(sundayMultiplier || 2),
+        holiday_dates_json: holidayDatesJson || null,
         daily_wage: Number(dailyWage || 0),
         seniority_fixed_allowance: Number(senFixed || 0),
         seniority_years: Number(senYears || 0),
@@ -363,25 +462,133 @@ export default function SalarySettingsPage({ worker, notify, onDataChanged }) {
               </div>
 
               <div>
-                <label className="mb-1 block text-sm font-bold text-[#5C6470]">
-                  Số ngày công tiêu chuẩn riêng tháng {month}/{year} *
-                </label>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label className="block text-sm font-bold text-[#5C6470]">
+                    Số ngày công chuẩn tháng {month}/{year} *
+                  </label>
+                  <label className="flex items-center gap-1.5 text-xs font-bold text-[#166534]">
+                    <input
+                      type="checkbox"
+                      checked={autoStandardDays}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setAutoStandardDays(checked);
+                        if (checked && calendarInfo) {
+                          setStandardDays(String(calendarInfo.recommended_standard_work_days));
+                        }
+                      }}
+                      className="h-4 w-4 rounded"
+                    />
+                    Tự tính trừ CN &amp; Lễ
+                  </label>
+                </div>
                 <input
                   type="number"
                   min="1"
                   max="31"
                   step="0.5"
                   value={standardDays}
-                  onChange={(e) => setStandardDays(e.target.value)}
+                  onChange={(e) => {
+                    setStandardDays(e.target.value);
+                    setAutoStandardDays(false);
+                  }}
                   placeholder="Ví dụ: 24, 25, 26 hoặc 27"
                   required
                   className="w-full rounded-xl border border-[#D6CEC0] px-4 py-3 text-lg font-bold"
                 />
                 <p className="mt-1 text-xs text-[#5C6470]">
-                  Mỗi tháng có thể khác nhau (không cố định 26 hay 30 ngày).
+                  {autoStandardDays && calendarInfo
+                    ? `Tự động: ${calendarInfo.days_in_month} ngày − ${calendarInfo.sunday_count} Chủ nhật − ${calendarInfo.non_sunday_holiday_count} ngày lễ = ${calendarInfo.recommended_standard_work_days} ngày.`
+                    : "Đang nhập thủ công cho riêng tháng này."}
                 </p>
               </div>
             </div>
+
+            {/* Lịch Chủ nhật & Ngày lễ của tháng */}
+            {calendarInfo && (
+              <div className="rounded-2xl border border-[#E5DDD0] bg-[#FAF7F0] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-extrabold text-[#1E293B]">
+                    Lịch trừ Chủ nhật &amp; Ngày lễ tháng {month}/{year}
+                  </span>
+                  <span className="rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-[#166534] border border-[#E5DDD0]">
+                    Công chuẩn đề xuất: {calendarInfo.recommended_standard_work_days} ngày
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs">
+                  <div className="rounded-xl bg-white p-3 border border-[#E5DDD0]">
+                    <div className="font-bold text-[#1E293B]">
+                      Chủ nhật ({calendarInfo.sunday_count} ngày):
+                    </div>
+                    <div className="mt-1 text-[#5C6470]">
+                      {calendarInfo.sundays
+                        .map((d) => {
+                          const [yy, mm, dd] = d.split("-");
+                          return `${dd}/${mm}`;
+                        })
+                        .join(", ")}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-white p-3 border border-[#E5DDD0]">
+                    <div className="font-bold text-[#1E293B]">
+                      Ngày lễ trong tháng ({calendarInfo.holidays.length} ngày):
+                    </div>
+                    {calendarInfo.holidays.length === 0 ? (
+                      <div className="mt-1 text-[#5C6470]">Không có ngày lễ nào trong tháng này.</div>
+                    ) : (
+                      <ul className="mt-1 space-y-1">
+                        {calendarInfo.holidays.map((h) => {
+                          const [yy, mm, dd] = h.date.split("-");
+                          return (
+                            <li key={h.date} className="flex items-center justify-between gap-2">
+                              <span className="text-[#1E293B]">
+                                <strong>
+                                  {dd}/{mm}
+                                </strong>
+                                : {h.name}
+                                {h.is_sunday ? " (trùng Chủ nhật)" : ""}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveHolidayDate(h.date)}
+                                className="text-red-600 hover:underline shrink-0"
+                              >
+                                Bỏ
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <input
+                    type="date"
+                    value={customHolidayDate}
+                    onChange={(e) => setCustomHolidayDate(e.target.value)}
+                    className="rounded-xl border border-[#D6CEC0] bg-white px-3 py-1.5 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={customHolidayName}
+                    onChange={(e) => setCustomHolidayName(e.target.value)}
+                    placeholder="Tên ngày lễ / nghỉ bù (vd: Nghỉ bù Giỗ Tổ)"
+                    className="flex-1 min-w-[180px] rounded-xl border border-[#D6CEC0] bg-white px-3 py-1.5 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddCustomHoliday}
+                    className="rounded-xl border border-[#166534] bg-white px-3 py-1.5 text-xs font-bold text-[#166534] hover:bg-[#DCFCE7]"
+                  >
+                    + Thêm ngày lễ / nghỉ bù
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Seniority Allowances */}
             <div className="rounded-2xl border border-[#E5DDD0] bg-[#FAF7F0] p-4 space-y-3">
@@ -538,23 +745,41 @@ export default function SalarySettingsPage({ worker, notify, onDataChanged }) {
                 1 công = <strong>{formatVND(Number(dailyWage || 0))}</strong>
               </div>
               <div className="rounded-xl bg-[#FAF7F0] p-2">
-                1,5 công = <strong>{formatVND(Number(dailyWage || 0) * 1.5)}</strong>
+                1 công Chủ nhật (×{sundayMultiplier || 2}) ={" "}
+                <strong>{formatVND(Number(dailyWage || 0) * Number(sundayMultiplier || 2))}</strong>
               </div>
             </div>
           </div>
         )}
 
-        <div>
-          <label className="mb-1 block text-sm font-semibold text-[#5C6470]">
-            Ghi chú mức lương tháng {month}/{year}
-          </label>
-          <input
-            type="text"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Ví dụ: Tăng lương cơ bản từ tháng này..."
-            className="w-full rounded-xl border border-[#D6CEC0] px-4 py-2.5 text-base"
-          />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-sm font-semibold text-[#5C6470]">
+              Hệ số lương khi làm Chủ nhật (mặc định x2)
+            </label>
+            <input
+              type="number"
+              min="1"
+              max="5"
+              step="0.5"
+              value={sundayMultiplier}
+              onChange={(e) => setSundayMultiplier(e.target.value)}
+              className="w-full rounded-xl border border-[#D6CEC0] px-4 py-2.5 text-base font-bold"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-sm font-semibold text-[#5C6470]">
+              Ghi chú mức lương tháng {month}/{year}
+            </label>
+            <input
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Ví dụ: Tăng lương cơ bản từ tháng này..."
+              className="w-full rounded-xl border border-[#D6CEC0] px-4 py-2.5 text-base"
+            />
+          </div>
         </div>
 
         <button

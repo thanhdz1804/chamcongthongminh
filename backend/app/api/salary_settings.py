@@ -11,10 +11,12 @@ from app.schemas.schemas import (
     LeavePolicyCreate,
     LeavePolicyOut,
     LeavePolicyUpdate,
+    MonthCalendarInfoOut,
     SalarySettingOut,
     SalarySettingUpsert,
 )
 from app.services.calculation import compute_setting_daily_rate, recalculate_month_summary
+from app.services.calendar_vn import get_month_calendar_info
 from app.services.seed import ensure_default_leave_policies
 
 router = APIRouter(prefix="/api", tags=["Cài đặt lương & Nghỉ phép"])
@@ -24,6 +26,31 @@ def _to_salary_setting_out(setting: SalarySetting) -> SalarySettingOut:
     out = SalarySettingOut.model_validate(setting)
     out.computed_daily_rate = compute_setting_daily_rate(setting, setting.worker_type_snapshot)
     return out
+
+
+@router.get("/calendar-info/{year}/{month}", response_model=MonthCalendarInfoOut)
+def get_calendar_info(
+    year: int,
+    month: int,
+    worker_id: int | None = None,
+    holiday_dates_json: str | None = None,
+    db: Session = Depends(get_db),
+):
+    if month < 1 or month > 12 or year < 2000 or year > 2100:
+        raise HTTPException(status_code=400, detail="Tháng hoặc năm không hợp lệ.")
+    effective_holidays_json = holiday_dates_json
+    if effective_holidays_json is None:
+        worker = get_active_worker(db, worker_id)
+        setting = db.scalars(
+            select(SalarySetting).where(
+                SalarySetting.worker_id == worker.id,
+                SalarySetting.year == year,
+                SalarySetting.month == month,
+            )
+        ).first()
+        if setting is not None and setting.holiday_dates_json:
+            effective_holidays_json = setting.holiday_dates_json
+    return get_month_calendar_info(year, month, effective_holidays_json)
 
 
 @router.get("/salary-settings", response_model=list[SalarySettingOut])
@@ -69,11 +96,15 @@ def upsert_salary_setting(
     worker = get_active_worker(db, payload.worker_id)
     effective_type = payload.worker_type_snapshot or worker.worker_type
 
-    if effective_type == "cong_nhan" and (payload.standard_work_days is None or payload.standard_work_days <= 0):
-        raise HTTPException(
-            status_code=400,
-            detail=f"Với Công nhân, cần nhập số ngày công tiêu chuẩn riêng cho tháng {payload.month:02d}/{payload.year}.",
-        )
+    use_auto = (
+        payload.auto_standard_days
+        if payload.auto_standard_days is not None
+        else (payload.standard_work_days is None)
+    )
+    resolved_std_days = payload.standard_work_days
+    if effective_type == "cong_nhan" and (use_auto or resolved_std_days is None):
+        cal = get_month_calendar_info(payload.year, payload.month, payload.holiday_dates_json)
+        resolved_std_days = Decimal(str(cal["recommended_standard_work_days"]))
 
     setting = db.scalars(
         select(SalarySetting).where(
@@ -93,7 +124,10 @@ def upsert_salary_setting(
 
     setting.worker_type_snapshot = effective_type
     setting.monthly_base_salary = payload.monthly_base_salary
-    setting.standard_work_days = payload.standard_work_days
+    setting.standard_work_days = resolved_std_days
+    setting.auto_standard_days = use_auto
+    setting.sunday_multiplier = payload.sunday_multiplier
+    setting.holiday_dates_json = payload.holiday_dates_json
     setting.daily_wage = payload.daily_wage
     setting.seniority_fixed_allowance = payload.seniority_fixed_allowance
     setting.seniority_years = payload.seniority_years

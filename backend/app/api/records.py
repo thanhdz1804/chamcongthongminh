@@ -46,6 +46,7 @@ from app.schemas.schemas import (
 from app.services.calculation import (
     q2,
     recalculate_month_summary,
+    resolve_attendance_multiplier,
     resolve_daily_rate_for_entry,
     resolve_daily_rate_for_leave,
 )
@@ -96,13 +97,18 @@ def build_timeline_items(
             stmt = stmt.where(AttendanceRecord.month == month)
         for r in db.scalars(stmt).all():
             role_label = "Công nhân" if r.worker_type_snapshot == "cong_nhan" else "Thợ xây"
+            mult = Decimal(r.multiplier or Decimal("1"))
+            mult_label = f" · Chủ nhật (lương x{_fmt_num(mult)})" if r.is_sunday else (
+                f" · Hệ số x{_fmt_num(mult)}" if mult != Decimal("1") else ""
+            )
+            title_suffix = f" (Chủ nhật x{_fmt_num(mult)})" if r.is_sunday else ""
             items.append(
                 TimelineItem(
                     record_type="attendance",
                     id=r.id,
                     record_date=r.work_date,
-                    title=f"Chấm công: {_fmt_num(r.work_units)} công",
-                    subtitle=f"{role_label} · Đơn giá {_fmt_vnd(r.daily_rate_snapshot)}/công",
+                    title=f"Chấm công: {_fmt_num(r.work_units)} công{title_suffix}",
+                    subtitle=f"{role_label} · Đơn giá {_fmt_vnd(r.daily_rate_snapshot)}/công{mult_label}",
                     quantity_label=f"{_fmt_num(r.work_units)} công",
                     amount=r.base_amount,
                     is_positive=True,
@@ -112,6 +118,8 @@ def build_timeline_items(
                         "work_date": r.work_date.isoformat(),
                         "work_units": float(r.work_units),
                         "daily_rate_snapshot": float(r.daily_rate_snapshot),
+                        "is_sunday": r.is_sunday,
+                        "multiplier": float(mult),
                         "base_amount": float(r.base_amount),
                         "is_custom_units": r.is_custom_units,
                         "note": r.note,
@@ -364,7 +372,8 @@ def create_daily_batch(payload: DailyEntryBatchCreate, db: Session = Depends(get
 
     if payload.work_units is not None and payload.work_mode in ("daily", "combined"):
         daily_rate, type_snap = resolve_daily_rate_for_entry(db, worker, y, m, payload.daily_rate_override)
-        base_amount = q2(payload.work_units * daily_rate)
+        is_sun, mult = resolve_attendance_multiplier(db, worker.id, payload.entry_date, payload.multiplier)
+        base_amount = q2(payload.work_units * daily_rate * mult)
         db.add(
             AttendanceRecord(
                 worker_id=worker.id,
@@ -374,6 +383,8 @@ def create_daily_batch(payload: DailyEntryBatchCreate, db: Session = Depends(get
                 worker_type_snapshot=type_snap,
                 work_units=q2(payload.work_units),
                 daily_rate_snapshot=daily_rate,
+                is_sunday=is_sun,
+                multiplier=mult,
                 base_amount=base_amount,
                 is_custom_units=payload.is_custom_units,
                 note=payload.attendance_note,
@@ -535,6 +546,7 @@ def create_attendance(payload: AttendanceCreate, db: Session = Depends(get_db)):
     worker = get_active_worker(db, payload.worker_id)
     y, m = payload.work_date.year, payload.work_date.month
     daily_rate, type_snap = resolve_daily_rate_for_entry(db, worker, y, m, payload.daily_rate_override)
+    is_sun, mult = resolve_attendance_multiplier(db, worker.id, payload.work_date, payload.multiplier)
     rec = AttendanceRecord(
         worker_id=worker.id,
         work_date=payload.work_date,
@@ -543,7 +555,9 @@ def create_attendance(payload: AttendanceCreate, db: Session = Depends(get_db)):
         worker_type_snapshot=type_snap,
         work_units=q2(payload.work_units),
         daily_rate_snapshot=daily_rate,
-        base_amount=q2(payload.work_units * daily_rate),
+        is_sunday=is_sun,
+        multiplier=mult,
+        base_amount=q2(payload.work_units * daily_rate * mult),
         is_custom_units=payload.is_custom_units,
         note=payload.note,
     )
@@ -560,21 +574,26 @@ def update_attendance(record_id: int, payload: AttendanceUpdate, db: Session = D
     if rec is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy bản ghi ngày công.")
 
-    old_y, old_m = rec.year, rec.month
+    old_y, old_m, old_is_sunday = rec.year, rec.month, rec.is_sunday
     if payload.work_date is not None:
         rec.work_date = payload.work_date
         rec.year = payload.work_date.year
         rec.month = payload.work_date.month
+        rec.is_sunday = payload.work_date.weekday() == 6
+        if payload.multiplier is None and rec.is_sunday != old_is_sunday:
+            _, rec.multiplier = resolve_attendance_multiplier(db, rec.worker_id, rec.work_date, None)
     if payload.work_units is not None:
         rec.work_units = q2(payload.work_units)
     if payload.daily_rate_snapshot is not None:
         rec.daily_rate_snapshot = q2(payload.daily_rate_snapshot)
+    if payload.multiplier is not None:
+        rec.multiplier = q2(payload.multiplier)
     if payload.is_custom_units is not None:
         rec.is_custom_units = payload.is_custom_units
     if payload.note is not None:
         rec.note = payload.note
 
-    rec.base_amount = q2(Decimal(rec.work_units) * Decimal(rec.daily_rate_snapshot))
+    rec.base_amount = q2(Decimal(rec.work_units) * Decimal(rec.daily_rate_snapshot) * Decimal(rec.multiplier))
     db.commit()
     db.refresh(rec)
     recalculate_month_summary(db, rec.worker_id, old_y, old_m)

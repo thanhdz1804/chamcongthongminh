@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Factory, HardHat, CheckCircle2, Calculator } from "lucide-react";
 import { api } from "../api/client";
 import { formatVND } from "../utils/format";
@@ -11,10 +11,27 @@ export default function OnboardingModal({ worker, onComplete, notify }) {
   const [name, setName] = useState(worker?.name || "Sổ của tôi");
   const [workerType, setWorkerType] = useState("cong_nhan");
   const [workMode, setWorkMode] = useState("daily");
-  const [monthlySalary, setMonthlySalary] = useState("7800000");
-  const [standardDays, setStandardDays] = useState("26");
+  const [monthlySalary, setMonthlySalary] = useState("8100000");
+  const [standardDays, setStandardDays] = useState("27");
+  const [autoStandardDays, setAutoStandardDays] = useState(true);
+  const [calendarInfo, setCalendarInfo] = useState(null);
   const [dailyWage, setDailyWage] = useState("450000");
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .getCalendarInfo(currentYear, currentMonth, worker?.id)
+      .then((info) => {
+        if (!active) return;
+        setCalendarInfo(info);
+        setStandardDays(String(info.recommended_standard_work_days));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [currentYear, currentMonth, worker?.id]);
 
   const previewDailyRate =
     workerType === "cong_nhan"
@@ -47,6 +64,8 @@ export default function OnboardingModal({ worker, onComplete, notify }) {
           monthly_base_salary: workerType === "cong_nhan" ? Number(monthlySalary || 0) : 0,
           standard_work_days:
             workerType === "cong_nhan" && workMode !== "product" ? Number(standardDays) : null,
+          auto_standard_days: autoStandardDays,
+          sunday_multiplier: 2,
           daily_wage: workerType === "tho_xay" ? Number(dailyWage || 0) : 0,
         },
         worker?.id
@@ -199,7 +218,7 @@ export default function OnboardingModal({ worker, onComplete, notify }) {
                   </div>
                   <div>
                     <label className="mb-1 block text-sm font-medium text-[#5C6470]">
-                      Ngày công tiêu chuẩn tháng {currentMonth}/{currentYear}
+                      Ngày công chuẩn tháng {currentMonth}/{currentYear}
                     </label>
                     <input
                       type="number"
@@ -207,7 +226,10 @@ export default function OnboardingModal({ worker, onComplete, notify }) {
                       max="31"
                       step="0.5"
                       value={standardDays}
-                      onChange={(e) => setStandardDays(e.target.value)}
+                      onChange={(e) => {
+                        setStandardDays(e.target.value);
+                        setAutoStandardDays(false);
+                      }}
                       className="w-full rounded-xl border border-[#D6CEC0] px-3.5 py-2.5 text-base font-semibold"
                     />
                   </div>
@@ -227,9 +249,19 @@ export default function OnboardingModal({ worker, onComplete, notify }) {
                   />
                 </div>
               )}
-              <div className="mt-3 rounded-xl bg-[#FAF7F0] px-3.5 py-2 text-sm text-[#166534]">
-                Đơn giá quy đổi 1 công tháng này:{" "}
-                <strong className="tabular-nums">{formatVND(previewDailyRate)}</strong>
+              <div className="mt-3 space-y-1.5 rounded-xl bg-[#FAF7F0] px-3.5 py-2.5 text-sm text-[#166534]">
+                <div>
+                  Đơn giá quy đổi 1 công tháng này:{" "}
+                  <strong className="tabular-nums">{formatVND(previewDailyRate)}</strong> · Làm Chủ nhật:{" "}
+                  <strong>lương × 2 ({formatVND(previewDailyRate * 2)})</strong>
+                </div>
+                {workerType === "cong_nhan" && calendarInfo && (
+                  <div className="text-xs text-[#5C6470]">
+                    Tự tính tháng {currentMonth}/{currentYear}: {calendarInfo.days_in_month} ngày −{" "}
+                    {calendarInfo.sunday_count} Chủ nhật − {calendarInfo.non_sunday_holiday_count} ngày lễ ={" "}
+                    <strong>{calendarInfo.recommended_standard_work_days} ngày công chuẩn</strong>.
+                  </div>
+                )}
               </div>
             </div>
           )}

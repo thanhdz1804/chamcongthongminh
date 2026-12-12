@@ -42,6 +42,23 @@ class WorkerOut(ORMBase):
     updated_at: datetime | None = None
 
 
+class CalendarHolidayItem(BaseModel):
+    date: str
+    name: str
+    is_sunday: bool
+
+
+class MonthCalendarInfoOut(BaseModel):
+    year: int
+    month: int
+    days_in_month: int
+    sundays: list[str]
+    sunday_count: int
+    holidays: list[CalendarHolidayItem]
+    non_sunday_holiday_count: int
+    recommended_standard_work_days: int
+
+
 class OnboardingCompleteRequest(BaseModel):
     name: str = Field(default="Sổ của tôi", min_length=1, max_length=120)
     worker_type: WorkerType
@@ -50,6 +67,9 @@ class OnboardingCompleteRequest(BaseModel):
     month: int = Field(ge=1, le=12)
     monthly_base_salary: Decimal = Field(default=Decimal("0"), ge=0)
     standard_work_days: Decimal | None = Field(default=None, gt=0, le=31)
+    auto_standard_days: bool | None = None
+    sunday_multiplier: Decimal = Field(default=Decimal("2.00"), ge=1, le=5)
+    holiday_dates_json: str | None = None
     daily_wage: Decimal = Field(default=Decimal("0"), ge=0)
     seniority_fixed_allowance: Decimal = Field(default=Decimal("0"), ge=0)
     seniority_years: Decimal = Field(default=Decimal("0"), ge=0)
@@ -73,6 +93,9 @@ class SalarySettingUpsert(BaseModel):
     worker_type_snapshot: WorkerType | None = None
     monthly_base_salary: Decimal = Field(default=Decimal("0"), ge=0)
     standard_work_days: Decimal | None = Field(default=None, gt=0, le=31)
+    auto_standard_days: bool | None = None
+    sunday_multiplier: Decimal = Field(default=Decimal("2.00"), ge=1, le=5)
+    holiday_dates_json: str | None = None
     daily_wage: Decimal = Field(default=Decimal("0"), ge=0)
     seniority_fixed_allowance: Decimal = Field(default=Decimal("0"), ge=0)
     seniority_years: Decimal = Field(default=Decimal("0"), ge=0)
@@ -94,6 +117,9 @@ class SalarySettingOut(ORMBase):
     worker_type_snapshot: str
     monthly_base_salary: Decimal
     standard_work_days: Decimal | None = None
+    auto_standard_days: bool
+    sunday_multiplier: Decimal
+    holiday_dates_json: str | None = None
     daily_wage: Decimal
     seniority_fixed_allowance: Decimal
     seniority_years: Decimal
@@ -116,6 +142,7 @@ class AttendanceCreate(BaseModel):
     work_date: date
     work_units: Decimal = Field(ge=0, le=10)
     daily_rate_override: Decimal | None = Field(default=None, ge=0)
+    multiplier: Decimal | None = Field(default=None, ge=0, le=10)
     is_custom_units: bool = False
     note: str | None = None
 
@@ -124,6 +151,7 @@ class AttendanceUpdate(BaseModel):
     work_date: date | None = None
     work_units: Decimal | None = Field(default=None, ge=0, le=10)
     daily_rate_snapshot: Decimal | None = Field(default=None, ge=0)
+    multiplier: Decimal | None = Field(default=None, ge=0, le=10)
     is_custom_units: bool | None = None
     note: str | None = None
 
@@ -137,6 +165,8 @@ class AttendanceOut(ORMBase):
     worker_type_snapshot: str
     work_units: Decimal
     daily_rate_snapshot: Decimal
+    is_sunday: bool
+    multiplier: Decimal
     base_amount: Decimal
     is_custom_units: bool
     note: str | None = None
@@ -454,6 +484,7 @@ class DailyEntryBatchCreate(BaseModel):
     # Attendance part (daily or combined)
     work_units: Decimal | None = Field(default=None, ge=0, le=10)
     daily_rate_override: Decimal | None = Field(default=None, ge=0)
+    multiplier: Decimal | None = Field(default=None, ge=0, le=10)
     is_custom_units: bool = False
     attendance_note: str | None = None
     # Leave part (optional, e.g., when work_units == 0 or 0.5)
@@ -482,10 +513,12 @@ class MonthlySummaryOut(ORMBase):
     year: int
     month: int
     total_work_days: Decimal
+    sunday_work_days: Decimal
     total_paid_leave_days: Decimal
     total_unpaid_leave_days: Decimal
     total_product_quantity: Decimal
     daily_income: Decimal
+    sunday_income: Decimal
     paid_leave_income: Decimal
     product_income: Decimal
     seniority_allowance_total: Decimal

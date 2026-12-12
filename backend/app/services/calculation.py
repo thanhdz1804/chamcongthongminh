@@ -91,6 +91,23 @@ def resolve_daily_rate_for_entry(
     )
 
 
+def resolve_attendance_multiplier(
+    db: Session,
+    worker_id: int,
+    work_date: date,
+    explicit_multiplier: Decimal | None = None,
+) -> tuple[bool, Decimal]:
+    is_sunday = work_date.weekday() == 6
+    if explicit_multiplier is not None:
+        return is_sunday, q2(explicit_multiplier)
+    if is_sunday:
+        setting = get_salary_setting_for_month(db, worker_id, work_date.year, work_date.month)
+        if setting is not None and setting.sunday_multiplier is not None:
+            return True, q2(setting.sunday_multiplier)
+        return True, Decimal("2.00")
+    return False, Decimal("1.00")
+
+
 def resolve_daily_rate_for_leave(
     db: Session,
     worker: Worker,
@@ -237,6 +254,7 @@ def recalculate_month_summary(db: Session, worker_id: int, year: int, month: int
     ).all()
 
     total_work_days = q2(sum((Decimal(r.work_units) for r in attendance_records), Decimal("0")))
+    sunday_work_days = q2(sum((Decimal(r.work_units) for r in attendance_records if r.is_sunday), Decimal("0")))
     total_paid_leave_days = q2(
         sum((Decimal(r.leave_days) for r in leave_records if r.salary_impact == "keep"), Decimal("0"))
     )
@@ -246,6 +264,7 @@ def recalculate_month_summary(db: Session, worker_id: int, year: int, month: int
     total_product_quantity = q2(sum((Decimal(r.quantity) for r in product_records), Decimal("0")))
 
     daily_income = q2(sum((Decimal(r.base_amount) for r in attendance_records), Decimal("0")))
+    sunday_income = q2(sum((Decimal(r.base_amount) for r in attendance_records if r.is_sunday), Decimal("0")))
     paid_leave_income = q2(sum((Decimal(r.paid_leave_amount) for r in leave_records), Decimal("0")))
     product_income = q2(sum((Decimal(r.total_amount) for r in product_records), Decimal("0")))
 
@@ -309,10 +328,12 @@ def recalculate_month_summary(db: Session, worker_id: int, year: int, month: int
         db.add(summary)
 
     summary.total_work_days = total_work_days
+    summary.sunday_work_days = sunday_work_days
     summary.total_paid_leave_days = total_paid_leave_days
     summary.total_unpaid_leave_days = total_unpaid_leave_days
     summary.total_product_quantity = total_product_quantity
     summary.daily_income = daily_income
+    summary.sunday_income = sunday_income
     summary.paid_leave_income = paid_leave_income
     summary.product_income = product_income
     summary.seniority_allowance_total = seniority_allowance_total

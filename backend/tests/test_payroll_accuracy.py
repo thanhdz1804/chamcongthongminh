@@ -373,3 +373,89 @@ def test_attendance_bonus_rules_and_cross_month_move_recalc():
         assert len(hist) == 1
         assert hist[0]["id"] == r2["id"]
 
+
+def test_auto_standard_days_and_sunday_x2():
+    reset_db()
+    with TestClient(app) as client:
+        # 1. Check Vietnam calendar calculation for Jan 2026 (31 days - 4 Sundays - 1 Tết Dương lịch = 26)
+        cal_jan = client.get("/api/calendar-info/2026/1").json()
+        assert cal_jan["days_in_month"] == 31
+        assert cal_jan["sunday_count"] == 4
+        assert cal_jan["non_sunday_holiday_count"] == 1
+        assert cal_jan["recommended_standard_work_days"] == 26
+
+        # 2. Check Feb 2026 (28 days - 4 Sundays - 5 Tết Nguyên Đán = 19)
+        cal_feb = client.get("/api/calendar-info/2026/2").json()
+        assert cal_feb["days_in_month"] == 28
+        assert cal_feb["sunday_count"] == 4
+        assert cal_feb["non_sunday_holiday_count"] == 5
+        assert cal_feb["recommended_standard_work_days"] == 19
+
+        # 3. Check Dec 2026 (31 days - 4 Sundays - 0 holidays = 27)
+        cal_dec = client.get("/api/calendar-info/2026/12").json()
+        assert cal_dec["recommended_standard_work_days"] == 27
+
+        # 4. Onboard with auto_standard_days=True for Dec 2026 (8,100,000 / 27 = 300,000/day)
+        ob = client.post(
+            "/api/workers/onboarding",
+            json={
+                "name": "Chú Hùng",
+                "worker_type": "cong_nhan",
+                "active_work_mode": "daily",
+                "year": 2026,
+                "month": 12,
+                "monthly_base_salary": 8100000,
+                "auto_standard_days": True,
+                "sunday_multiplier": 2,
+            },
+        )
+        assert ob.status_code == 200
+        dec_setting = client.get("/api/salary-settings/2026/12").json()
+        assert float(dec_setting["standard_work_days"]) == 27.0
+        assert float(dec_setting["computed_daily_rate"]) == 300000.0
+
+        # 5. Record Saturday 2026-12-12 (1 công -> x1 = 300,000) and Sunday 2026-12-13 (1 công -> x2 = 600,000)
+        sat = client.post(
+            "/api/attendance",
+            json={"work_date": "2026-12-12", "work_units": 1, "note": "Thứ 7"},
+        )
+        assert sat.status_code == 201
+        assert sat.json()["is_sunday"] is False
+        assert float(sat.json()["multiplier"]) == 1.0
+        assert float(sat.json()["base_amount"]) == 300000.0
+
+        sun = client.post(
+            "/api/attendance",
+            json={"work_date": "2026-12-13", "work_units": 1, "note": "Làm Chủ nhật"},
+        )
+        assert sun.status_code == 201
+        assert sun.json()["is_sunday"] is True
+        assert float(sun.json()["multiplier"]) == 2.0
+        assert float(sun.json()["base_amount"]) == 600000.0
+
+        summary = client.get("/api/stats/monthly?year=2026&month=12").json()["summary"]
+        assert float(summary["total_work_days"]) == 2.0
+        assert float(summary["sunday_work_days"]) == 1.0
+        assert float(summary["daily_income"]) == 900000.0
+        assert float(summary["sunday_income"]) == 600000.0
+
+        # 6. Move Saturday record onto Sunday 2026-12-20 -> auto upgrades multiplier to 2.0!
+        moved = client.put(f"/api/attendance/{sat.json()['id']}", json={"work_date": "2026-12-20"})
+        assert moved.status_code == 200
+        assert moved.json()["is_sunday"] is True
+        assert float(moved.json()["multiplier"]) == 2.0
+        assert float(moved.json()["base_amount"]) == 600000.0
+
+        summary_after = client.get("/api/stats/monthly?year=2026&month=12").json()["summary"]
+        assert float(summary_after["sunday_work_days"]) == 2.0
+        assert float(summary_after["daily_income"]) == 1200000.0
+        assert float(summary_after["sunday_income"]) == 1200000.0
+
+        # 7. Backup & restore keeps Sunday x2 and auto_standard_days intact
+        bkp = client.get("/api/backup/export").json()
+        reset_db()
+        assert client.post("/api/backup/restore", json=bkp).status_code == 200
+        restored = client.get("/api/stats/monthly?year=2026&month=12").json()["summary"]
+        assert float(restored["sunday_income"]) == 1200000.0
+
+

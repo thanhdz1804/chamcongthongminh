@@ -58,6 +58,9 @@ class SalarySetting(Base):
     # Công nhân: lương tháng + số ngày công tiêu chuẩn riêng của tháng đó
     monthly_base_salary: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=Decimal("0"))
     standard_work_days: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    auto_standard_days: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
+    sunday_multiplier: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False, default=Decimal("2.00"), server_default="2.00")
+    holiday_dates_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Thợ xây: tiền công 1 ngày (hoặc đơn giá ngày thiết lập trực tiếp)
     daily_wage: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=Decimal("0"))
@@ -95,6 +98,8 @@ class AttendanceRecord(Base):
     worker_type_snapshot: Mapped[str] = mapped_column(String(30), nullable=False)
     work_units: Mapped[Decimal] = mapped_column(Numeric(6, 2), nullable=False)
     daily_rate_snapshot: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    is_sunday: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    multiplier: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False, default=Decimal("1.00"), server_default="1.00")
     base_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
     is_custom_units: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -276,11 +281,13 @@ class MonthlySummary(Base):
     month: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
 
     total_work_days: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False, default=Decimal("0"))
+    sunday_work_days: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False, default=Decimal("0"), server_default="0")
     total_paid_leave_days: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False, default=Decimal("0"))
     total_unpaid_leave_days: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False, default=Decimal("0"))
     total_product_quantity: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=Decimal("0"))
 
     daily_income: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=Decimal("0"))
+    sunday_income: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=Decimal("0"), server_default="0")
     paid_leave_income: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=Decimal("0"))
     product_income: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False, default=Decimal("0"))
 

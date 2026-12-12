@@ -29,15 +29,17 @@ export default function DailyEntryPage({ worker, onNavigate, notify, onDataChang
   const [leavePolicies, setLeavePolicies] = useState([]);
 
   // Quick inline salary setup if selected month is missing standard_work_days or daily_wage
-  const [quickMonthlySalary, setQuickMonthlySalary] = useState("7800000");
-  const [quickStdDays, setQuickStdDays] = useState("26");
+  const [quickMonthlySalary, setQuickMonthlySalary] = useState("8100000");
+  const [quickStdDays, setQuickStdDays] = useState("27");
   const [quickDailyWage, setQuickDailyWage] = useState("450000");
+  const [calendarInfo, setCalendarInfo] = useState(null);
   const [savingQuickSetting, setSavingQuickSetting] = useState(false);
 
   // Attendance form state
   const [includeAttendance, setIncludeAttendance] = useState(true);
   const [workUnitsPreset, setWorkUnitsPreset] = useState("1"); // "1" | "0.5" | "0" | "custom"
   const [customWorkUnits, setCustomWorkUnits] = useState("1.5");
+  const [multiplier, setMultiplier] = useState("1");
   const [attendanceNote, setAttendanceNote] = useState("");
 
   // Leave form state (shown when 0 or 0.5 day or user toggles leave)
@@ -82,6 +84,10 @@ export default function DailyEntryPage({ worker, onNavigate, notify, onDataChang
     ? entryDate.split("-").map(Number)
     : [new Date().getFullYear(), new Date().getMonth() + 1];
 
+  const isEntrySunday = entryDate
+    ? new Date(`${entryDate}T00:00:00`).getDay() === 0
+    : false;
+
   useEffect(() => {
     if (worker?.active_work_mode) {
       setWorkMode(worker.active_work_mode);
@@ -91,14 +97,19 @@ export default function DailyEntryPage({ worker, onNavigate, notify, onDataChang
   const loadContext = useCallback(async () => {
     if (!worker?.id || !entryYear || !entryMonth) return;
     try {
-      const [setting, prods, policies] = await Promise.all([
+      const [setting, prods, policies, cal] = await Promise.all([
         api.getSalarySetting(entryYear, entryMonth, worker.id),
         api.listProducts(worker.id, true),
         api.listLeavePolicies(worker.id),
+        api.getCalendarInfo(entryYear, entryMonth, worker.id),
       ]);
       setMonthSetting(setting);
       setProducts(prods);
       setLeavePolicies(policies);
+      setCalendarInfo(cal);
+      if (cal?.recommended_standard_work_days) {
+        setQuickStdDays(String(cal.recommended_standard_work_days));
+      }
       if (prods.length > 0 && productRows.length === 0) {
         setProductRows([{ product_id: String(prods[0].id), quantity: "1", note: "" }]);
       }
@@ -110,6 +121,15 @@ export default function DailyEntryPage({ worker, onNavigate, notify, onDataChang
   useEffect(() => {
     loadContext();
   }, [loadContext]);
+
+  // Tự động đặt hệ số lương x2 khi chọn ngày Chủ nhật
+  useEffect(() => {
+    if (isEntrySunday) {
+      setMultiplier(String(monthSetting?.sunday_multiplier ?? 2));
+    } else {
+      setMultiplier("1");
+    }
+  }, [isEntrySunday, monthSetting?.sunday_multiplier]);
 
   // Sync leave defaults when leaveType changes
   useEffect(() => {
@@ -155,7 +175,10 @@ export default function DailyEntryPage({ worker, onNavigate, notify, onDataChang
         monthly_base_salary:
           worker.worker_type === "cong_nhan" ? Number(quickMonthlySalary || 0) : 0,
         standard_work_days:
-          worker.worker_type === "cong_nhan" ? Number(quickStdDays || 26) : null,
+          worker.worker_type === "cong_nhan" ? Number(quickStdDays || 27) : null,
+        auto_standard_days:
+          calendarInfo && Number(quickStdDays) === Number(calendarInfo.recommended_standard_work_days),
+        sunday_multiplier: 2,
         daily_wage: worker.worker_type === "tho_xay" ? Number(quickDailyWage || 0) : 0,
       });
       setMonthSetting(saved);
@@ -237,9 +260,10 @@ export default function DailyEntryPage({ worker, onNavigate, notify, onDataChang
         }, 0)
       : 0;
 
+  const effectiveMultiplier = Number(multiplier || 1);
   const attendancePreviewTotal =
     (workMode === "daily" || workMode === "combined") && includeAttendance
-      ? effectiveWorkUnits * effectiveDailyRate
+      ? effectiveWorkUnits * effectiveDailyRate * effectiveMultiplier
       : 0;
 
   async function handleSaveAll(e) {
@@ -277,6 +301,7 @@ export default function DailyEntryPage({ worker, onNavigate, notify, onDataChang
         entry_date: entryDate,
         work_mode: workMode,
         work_units: shouldSendAttendance ? effectiveWorkUnits : null,
+        multiplier: shouldSendAttendance ? effectiveMultiplier : null,
         is_custom_units: workUnitsPreset === "custom",
         attendance_note: attendanceNote || null,
         leave_type: recordLeave ? leaveType : null,
@@ -364,6 +389,11 @@ export default function DailyEntryPage({ worker, onNavigate, notify, onDataChang
               >
                 Hôm qua
               </button>
+              {isEntrySunday && (
+                <span className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-sm font-extrabold text-amber-900">
+                  Chủ nhật — Tính lương ×{effectiveMultiplier}!
+                </span>
+              )}
             </div>
           </div>
 
@@ -420,7 +450,9 @@ export default function DailyEntryPage({ worker, onNavigate, notify, onDataChang
                         <strong>
                           Tháng {entryMonth}/{entryYear} chưa thiết lập mức lương/công chuẩn.
                         </strong>{" "}
-                        Nhập nhanh bên dưới để tính chính xác cho tháng {entryMonth}/{entryYear}:
+                        {calendarInfo && worker?.worker_type === "cong_nhan"
+                          ? `Hệ thống đã tự tính công chuẩn tháng ${entryMonth}/${entryYear}: ${calendarInfo.days_in_month} ngày − ${calendarInfo.sunday_count} Chủ nhật − ${calendarInfo.non_sunday_holiday_count} ngày lễ = ${calendarInfo.recommended_standard_work_days} ngày.`
+                          : `Nhập nhanh bên dưới cho tháng ${entryMonth}/${entryYear}:`}
                       </div>
                     </div>
 
@@ -441,7 +473,7 @@ export default function DailyEntryPage({ worker, onNavigate, notify, onDataChang
                         </div>
                         <div>
                           <label className="mb-1 block text-xs font-bold text-amber-950">
-                            Số ngày công tiêu chuẩn tháng {entryMonth}/{entryYear}
+                            Ngày công chuẩn tháng {entryMonth}/{entryYear} (đã trừ CN &amp; Lễ)
                           </label>
                           <input
                             type="number"
@@ -482,14 +514,37 @@ export default function DailyEntryPage({ worker, onNavigate, notify, onDataChang
                     </button>
                   </div>
                 ) : (
-                  <div className="rounded-xl bg-[#FAF7F0] px-4 py-2.5 text-sm text-[#5C6470]">
-                    Đơn giá áp dụng tháng {entryMonth}/{entryYear}:{" "}
-                    <strong className="text-[#166534] tabular-nums">
-                      {formatVND(effectiveDailyRate)} / 1 công
-                    </strong>
-                    {monthSetting?.standard_work_days
-                      ? ` (theo chuẩn ${monthSetting.standard_work_days} ngày)`
-                      : ""}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#FAF7F0] px-4 py-2.5 text-sm text-[#5C6470]">
+                    <div>
+                      Đơn giá áp dụng tháng {entryMonth}/{entryYear}:{" "}
+                      <strong className="text-[#166534] tabular-nums">
+                        {formatVND(effectiveDailyRate)} / 1 công
+                      </strong>
+                      {monthSetting?.standard_work_days
+                        ? ` (chuẩn ${monthSetting.standard_work_days} ngày)`
+                        : ""}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-semibold">Hệ số ngày này:</span>
+                      {[
+                        { val: "1", label: "×1" },
+                        { val: "2", label: "×2 (CN)" },
+                        { val: "3", label: "×3 (Lễ)" },
+                      ].map((opt) => (
+                        <button
+                          key={opt.val}
+                          type="button"
+                          onClick={() => setMultiplier(opt.val)}
+                          className={`rounded-lg border px-2.5 py-1 text-xs font-bold ${
+                            Number(multiplier) === Number(opt.val)
+                              ? "border-[#166534] bg-[#166534] text-white"
+                              : "border-[#D6CEC0] bg-white text-[#1E293B]"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
 

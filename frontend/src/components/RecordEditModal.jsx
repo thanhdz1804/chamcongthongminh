@@ -12,6 +12,7 @@ export default function RecordEditModal({ item, leavePolicies = [], onClose, onS
   );
   const [workUnits, setWorkUnits] = useState(String(raw.work_units ?? 1));
   const [dailyRate, setDailyRate] = useState(String(raw.daily_rate_snapshot ?? 0));
+  const [multiplier, setMultiplier] = useState(String(raw.multiplier ?? 1));
   const [quantity, setQuantity] = useState(String(raw.quantity ?? 1));
   const [name, setName] = useState(raw.name || "");
   const [amount, setAmount] = useState(String(raw.amount ?? 0));
@@ -36,6 +37,7 @@ export default function RecordEditModal({ item, leavePolicies = [], onClose, onS
           work_date: workDate,
           work_units: Number(workUnits),
           daily_rate_snapshot: Number(dailyRate),
+          multiplier: Number(multiplier || 1),
           note,
         });
       } else if (item.record_type === "product") {
@@ -135,7 +137,14 @@ export default function RecordEditModal({ item, leavePolicies = [], onClose, onS
             <input
               type="date"
               value={workDate}
-              onChange={(e) => setWorkDate(e.target.value)}
+              onChange={(e) => {
+                const nextDate = e.target.value;
+                setWorkDate(nextDate);
+                if (item.record_type === "attendance" && nextDate) {
+                  const isSun = new Date(`${nextDate}T00:00:00`).getDay() === 0;
+                  setMultiplier(isSun ? "2" : "1");
+                }
+              }}
               required
               className="w-full rounded-xl border border-[#D6CEC0] px-3.5 py-2.5 text-base"
             />
@@ -143,9 +152,9 @@ export default function RecordEditModal({ item, leavePolicies = [], onClose, onS
 
           {item.record_type === "attendance" && (
             <>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="mb-1 block text-sm font-semibold text-[#5C6470]">Số ngày công</label>
+                  <label className="mb-1 block text-sm font-semibold text-[#5C6470]">Số công</label>
                   <input
                     type="number"
                     step="0.05"
@@ -154,12 +163,12 @@ export default function RecordEditModal({ item, leavePolicies = [], onClose, onS
                     value={workUnits}
                     onChange={(e) => setWorkUnits(e.target.value)}
                     required
-                    className="w-full rounded-xl border border-[#D6CEC0] px-3.5 py-2.5 text-base font-bold"
+                    className="w-full rounded-xl border border-[#D6CEC0] px-3 py-2.5 text-base font-bold"
                   />
                 </div>
                 <div>
                   <label className="mb-1 block text-sm font-semibold text-[#5C6470]">
-                    Đơn giá lúc ghi (VNĐ)
+                    Đơn giá (VNĐ)
                   </label>
                   <input
                     type="number"
@@ -168,12 +177,28 @@ export default function RecordEditModal({ item, leavePolicies = [], onClose, onS
                     value={dailyRate}
                     onChange={(e) => setDailyRate(e.target.value)}
                     required
-                    className="w-full rounded-xl border border-[#D6CEC0] px-3.5 py-2.5 text-base font-bold"
+                    className="w-full rounded-xl border border-[#D6CEC0] px-3 py-2.5 text-base font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-sm font-semibold text-[#5C6470]">
+                    Hệ số (×2 CN)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    max="10"
+                    value={multiplier}
+                    onChange={(e) => setMultiplier(e.target.value)}
+                    required
+                    className="w-full rounded-xl border border-[#D6CEC0] px-3 py-2.5 text-base font-bold"
                   />
                 </div>
               </div>
               <div className="rounded-xl bg-[#FAF7F0] px-3.5 py-2 text-sm font-semibold text-[#166534]">
-                Thành tiền sau sửa: {formatVND(Number(workUnits || 0) * Number(dailyRate || 0))}
+                Thành tiền sau sửa:{" "}
+                {formatVND(Number(workUnits || 0) * Number(dailyRate || 0) * Number(multiplier || 1))}
               </div>
             </>
           )}

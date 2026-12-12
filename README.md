@@ -12,12 +12,13 @@
   - **Tính theo sản phẩm**: danh mục sản phẩm/hạng mục công việc, hỗ trợ nhiều sản phẩm trong cùng một ngày, tự tính `Số lượng × Đơn giá`. Thay đổi đơn giá tương lai **không làm thay đổi đơn giá lịch sử** của các bản ghi cũ.
   - **Tính kết hợp**: ghi đồng thời cả ngày công và sản phẩm trong cùng tháng/ngày.
 - **Nghiệp vụ Công nhân**:
-  - Lương cơ bản tháng và **số ngày công tiêu chuẩn thiết lập riêng cho từng tháng** (không mặc định cứng 26 hay 30 ngày).
+  - Lương cơ bản tháng và **tự động tính số ngày công tiêu chuẩn riêng cho từng tháng** (`Tổng ngày trong tháng − Chủ nhật − Ngày lễ Âm/Dương lịch Việt Nam`), hỗ trợ thêm/bớt ngày lễ hoặc nghỉ bù tùy chỉnh (không mặc định cứng 26 hay 30 ngày).
+  - **Làm ngày Chủ nhật tự động tính lương × 2** (có thể điều chỉnh hệ số theo tháng hoặc từng ngày nếu cần).
   - Phụ cấp thâm niên cố định + tăng theo số năm làm việc.
   - Cấu hình tiền chuyên cần theo điều kiện tự chọn (không nghỉ ngày nào, không nghỉ quá số ngày quy định, đủ ngày chuẩn, tùy chỉnh).
   - Quản lý nghỉ làm (Nghỉ phép, Nghỉ không phép, Nghỉ ốm, Nghỉ việc riêng, Nghỉ nửa ngày, loại tùy chỉnh) và cấu hình giữ nguyên hay khấu trừ lương, phụ cấp, thưởng khi nghỉ.
 - **Nghiệp vụ Thợ xây**:
-  - Thiết lập tiền công 1 ngày, chấm công chuẩn hoặc tùy chỉnh, ghi chú công việc, phụ cấp, thưởng, tiền ứng trước, khấu trừ.
+  - Thiết lập tiền công 1 ngày, chấm công chuẩn hoặc tùy chỉnh, làm Chủ nhật tự động tính lương × 2, ghi chú công việc, phụ cấp, thưởng, tiền ứng trước, khấu trừ.
 - **Dashboard & Thống kê tháng / năm**:
   - Đầy đủ chỉ số thực nhận, tổng thu nhập, ngày công, sản phẩm, phụ cấp, thưởng, ứng trước, khấu trừ.
   - Biểu đồ cột thu nhập 12 tháng (Recharts), bảng so sánh từng tháng và lọc xem các năm trước.

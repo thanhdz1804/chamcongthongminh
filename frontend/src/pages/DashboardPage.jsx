@@ -203,7 +203,11 @@ export default function DashboardPage({ worker, onNavigate, notify, refreshTrigg
             {formatNumber(summary?.total_work_days)} công
           </div>
           <div className="mt-1 text-xs text-[#5C6470]">
-            {Number(summary?.total_paid_leave_days || 0) > 0
+            {Number(summary?.sunday_work_days || 0) > 0
+              ? `Gồm ${formatNumber(summary?.sunday_work_days)} công Chủ nhật ×2 (${formatVND(
+                  summary?.sunday_income
+                )})`
+              : Number(summary?.total_paid_leave_days || 0) > 0
               ? `Cộng ${formatNumber(summary?.total_paid_leave_days)} ngày nghỉ giữ lương`
               : data?.salary_setting?.standard_work_days
               ? `Chuẩn tháng: ${formatNumber(data.salary_setting.standard_work_days)} ngày`

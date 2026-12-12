@@ -95,8 +95,11 @@ export default function MonthlyStatsPage({ worker, notify, refreshTrigger, onDat
             <div>
               <div className="font-bold text-[#1E293B]">Tổng ngày công</div>
               <div className="text-xs text-[#5C6470]">
-                Làm thực tế: {formatNumber(s?.total_work_days)} công · Nghỉ giữ lương:{" "}
-                {formatNumber(s?.total_paid_leave_days)} ngày · Nghỉ trừ lương:{" "}
+                Làm thực tế: {formatNumber(s?.total_work_days)} công
+                {Number(s?.sunday_work_days || 0) > 0
+                  ? ` (gồm ${formatNumber(s?.sunday_work_days)} công Chủ nhật ×2)`
+                  : ""}{" "}
+                · Nghỉ giữ lương: {formatNumber(s?.total_paid_leave_days)} ngày · Nghỉ trừ lương:{" "}
                 {formatNumber(s?.total_unpaid_leave_days)} ngày
               </div>
             </div>
@@ -115,10 +118,15 @@ export default function MonthlyStatsPage({ worker, notify, refreshTrigger, onDat
           <div className="flex items-center justify-between py-3.5">
             <div>
               <div className="font-bold text-[#1E293B]">Tổng tiền theo ngày</div>
-              {Number(s?.paid_leave_income || 0) > 0 && (
+              {(Number(s?.paid_leave_income || 0) > 0 || Number(s?.sunday_income || 0) > 0) && (
                 <div className="text-xs text-[#5C6470]">
-                  Công làm: {formatVND(s?.daily_income)} + Nghỉ giữ lương:{" "}
-                  {formatVND(s?.paid_leave_income)}
+                  Công làm: {formatVND(s?.daily_income)}
+                  {Number(s?.sunday_income || 0) > 0
+                    ? ` (trong đó Chủ nhật ×2: ${formatVND(s?.sunday_income)})`
+                    : ""}
+                  {Number(s?.paid_leave_income || 0) > 0
+                    ? ` + Nghỉ giữ lương: ${formatVND(s?.paid_leave_income)}`
+                    : ""}
                 </div>
               )}
             </div>

@@ -1,3 +1,4 @@
+from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -13,6 +14,7 @@ from app.schemas.schemas import (
     WorkerUpdate,
 )
 from app.services.calculation import recalculate_month_summary
+from app.services.calendar_vn import get_month_calendar_info
 from app.services.seed import ensure_default_leave_policies, ensure_default_worker, ensure_work_modes
 
 router = APIRouter(prefix="/api", tags=["Hồ sơ & Phương thức công"])
@@ -79,15 +81,16 @@ def complete_onboarding(
 ):
     worker = get_active_worker(db, worker_id)
 
-    if (
-        payload.worker_type == "cong_nhan"
-        and payload.active_work_mode in ("daily", "combined")
-        and (payload.standard_work_days is None or payload.standard_work_days <= 0)
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="Vui lòng nhập số ngày công tiêu chuẩn cho tháng hiện tại khi chọn Công nhân tính theo ngày.",
-        )
+    use_auto = (
+        payload.auto_standard_days
+        if payload.auto_standard_days is not None
+        else (payload.standard_work_days is None)
+    )
+    resolved_std_days = payload.standard_work_days
+    if payload.worker_type == "cong_nhan" and payload.active_work_mode in ("daily", "combined"):
+        if use_auto or resolved_std_days is None:
+            cal = get_month_calendar_info(payload.year, payload.month, payload.holiday_dates_json)
+            resolved_std_days = Decimal(str(cal["recommended_standard_work_days"]))
 
     worker.name = payload.name.strip()
     worker.worker_type = payload.worker_type
@@ -112,7 +115,10 @@ def complete_onboarding(
 
     setting.worker_type_snapshot = payload.worker_type
     setting.monthly_base_salary = payload.monthly_base_salary
-    setting.standard_work_days = payload.standard_work_days
+    setting.standard_work_days = resolved_std_days
+    setting.auto_standard_days = use_auto
+    setting.sunday_multiplier = payload.sunday_multiplier
+    setting.holiday_dates_json = payload.holiday_dates_json
     setting.daily_wage = payload.daily_wage
     setting.seniority_fixed_allowance = payload.seniority_fixed_allowance
     setting.seniority_years = payload.seniority_years

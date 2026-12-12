@@ -44,7 +44,14 @@ export const api = {
     }),
   getWorkModes: () => request("/work-modes"),
 
-  // Salary Settings & Leave Policies
+  // Salary Settings & Leave Policies & Calendar
+  getCalendarInfo: (year, month, workerId, holidayDatesJson) => {
+    const params = new URLSearchParams();
+    if (workerId) params.set("worker_id", workerId);
+    if (holidayDatesJson) params.set("holiday_dates_json", holidayDatesJson);
+    const qs = params.toString();
+    return request(`/calendar-info/${year}/${month}${qs ? `?${qs}` : ""}`);
+  },
   listSalarySettings: (workerId, year) => {
     const params = new URLSearchParams();
     if (workerId) params.set("worker_id", workerId);

@@ -65,6 +65,9 @@ def export_full_backup(db: Session) -> dict[str, Any]:
                         "worker_type_snapshot",
                         "monthly_base_salary",
                         "standard_work_days",
+                        "auto_standard_days",
+                        "sunday_multiplier",
+                        "holiday_dates_json",
                         "daily_wage",
                         "seniority_fixed_allowance",
                         "seniority_years",
@@ -116,6 +119,8 @@ def export_full_backup(db: Session) -> dict[str, Any]:
                         "worker_type_snapshot",
                         "work_units",
                         "daily_rate_snapshot",
+                        "is_sunday",
+                        "multiplier",
                         "base_amount",
                         "is_custom_units",
                         "note",
@@ -270,6 +275,9 @@ def restore_full_backup(db: Session, payload: dict[str, Any]) -> dict[str, int]:
                     standard_work_days=_parse_dec(item["standard_work_days"])
                     if item.get("standard_work_days") is not None
                     else None,
+                    auto_standard_days=bool(item.get("auto_standard_days", True)),
+                    sunday_multiplier=_parse_dec(item.get("sunday_multiplier", "2.00")),
+                    holiday_dates_json=item.get("holiday_dates_json"),
                     daily_wage=_parse_dec(item.get("daily_wage")),
                     seniority_fixed_allowance=_parse_dec(item.get("seniority_fixed_allowance")),
                     seniority_years=_parse_dec(item.get("seniority_years")),
@@ -316,16 +324,21 @@ def restore_full_backup(db: Session, payload: dict[str, Any]) -> dict[str, int]:
         db.flush()
 
         for item in data.get("attendance_records", []):
+            wd = _parse_date(item["work_date"])
+            is_sun = bool(item.get("is_sunday", wd.weekday() == 6 if wd else False))
+            mult = _parse_dec(item.get("multiplier"), "2.00" if is_sun else "1.00")
             db.add(
                 AttendanceRecord(
                     id=item["id"],
                     worker_id=item["worker_id"],
-                    work_date=_parse_date(item["work_date"]),
+                    work_date=wd,
                     year=item["year"],
                     month=item["month"],
                     worker_type_snapshot=item["worker_type_snapshot"],
                     work_units=_parse_dec(item["work_units"]),
                     daily_rate_snapshot=_parse_dec(item["daily_rate_snapshot"]),
+                    is_sunday=is_sun,
+                    multiplier=mult,
                     base_amount=_parse_dec(item["base_amount"]),
                     is_custom_units=bool(item.get("is_custom_units", False)),
                     note=item.get("note"),
