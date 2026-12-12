@@ -85,9 +85,11 @@ docker compose up -d --build
 Dự án đã cấu hình sẵn `Dockerfile` và `render.yaml` để chạy online trực tiếp từ repository GitHub `thanhdz1804/chamcongthongminh`:
 
 ### Cách A: Deploy 1-click lên Render.com (khuyên dùng)
-1. Đăng nhập [Render](https://render.com) → chọn **New +** → **Blueprint**.
-2. Kết nối repository GitHub `thanhdz1804/chamcongthongminh`.
-3. Render tự đọc tệp `render.yaml`, tạo sẵn PostgreSQL database (`soghicong-db`) và Web Service Docker (`so-ghi-cong`), tự chạy `alembic upgrade head` và khởi chạy ứng dụng online với HTTPS.
+1. Bấm trực tiếp liên kết triển khai nhanh:
+   https://render.com/deploy?repo=https://github.com/thanhdz1804/chamcongthongminh
+   (hoặc đăng nhập [Render](https://render.com) → chọn **New +** → **Blueprint** → chọn repo `thanhdz1804/chamcongthongminh`).
+2. Render tự đọc tệp `render.yaml`, tạo sẵn PostgreSQL 16 database (`soghicong-db`) và Web Service Docker (`so-ghi-cong`) tại khu vực Singapore, tự chạy `alembic upgrade head` và khởi chạy ứng dụng online với HTTPS.
+3. Lưu ý với gói miễn phí của Render: Web Service tự ngủ sau 15 phút không có người truy cập (lần mở lại mất khoảng 30–50 giây để đánh thức) và PostgreSQL miễn phí có thời hạn 30 ngày (nhớ dùng chức năng **Sao lưu (.json)** trong mục Cài đặt của ứng dụng định kỳ).
 
 ### Cách B: Deploy lên Railway / Fly.io / VPS
 - Trên **Railway**: tạo PostgreSQL service + Web Service từ repo GitHub (Railway tự build theo `Dockerfile`), truyền biến môi trường `DATABASE_URL` và `SERVE_STATIC=true`.

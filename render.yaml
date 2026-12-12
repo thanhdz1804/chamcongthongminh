@@ -3,14 +3,18 @@ databases:
     databaseName: soghicong
     user: soghicong
     plan: free
+    region: singapore
+    postgresMajorVersion: "16"
 
 services:
   - type: web
     name: so-ghi-cong
     runtime: docker
     plan: free
+    region: singapore
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health
+    autoDeployTrigger: commit
     envVars:
       - key: DATABASE_URL
         fromDatabase:
